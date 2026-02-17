@@ -1,0 +1,62 @@
+import streamlit as st
+from openai import OpenAI
+import pandas as pd
+import os
+from datetime import datetime
+
+st.set_page_config(page_title="AngoTech AI Pro", page_icon="🚀")
+
+# IMPORTANTE: No Streamlit Cloud, a chave API é configurada nos "Secrets"
+# Por agora, vamos usar a que o Manus configurou, mas depois ensino-te a por a tua
+client = OpenAI()
+
+DB_FILE = "contactos_clientes.csv"
+
+def guardar_contacto(nome, telefone):
+    data_hora = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    novo_contacto = pd.DataFrame([[data_hora, nome, telefone]], columns=["Data/Hora", "Nome", "Telefone"])
+    if not os.path.isfile(DB_FILE):
+        novo_contacto.to_csv(DB_FILE, index=False)
+    else:
+        novo_contacto.to_csv(DB_FILE, mode='a', header=False, index=False)
+
+with st.sidebar:
+    st.title("⚙️ Gestão AngoTech")
+    if st.button("Ver Contactos Captados"):
+        if os.path.isfile(DB_FILE):
+            df = pd.read_csv(DB_FILE)
+            st.write(df)
+        else:
+            st.info("Ainda não foram captados contactos.")
+
+st.title("🤖 Mauro - Especialista em Automação")
+if "messages" not in st.session_state:
+    st.session_state.messages = [{"role": "assistant", "content": "Olá! Sou o Mauro da AngoTech. Como posso ajudar o seu negócio hoje?"}]
+
+for message in st.session_state.messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
+if prompt := st.chat_input("Fale comigo..."):
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    with st.chat_message("user"):
+        st.markdown(prompt)
+
+    with st.chat_message("assistant"):
+        full_response = ""
+        message_placeholder = st.empty()
+        
+        system_prompt = {"role": "system", "content": "Tu és o Mauro, assistente da AngoTech em Luanda. O teu foco é vender bots e captar o WhatsApp do cliente."}
+        messages_for_api = [system_prompt] + [{"role": m["role"], "content": m["content"]} for m in st.session_state.messages]
+
+        response = client.chat.completions.create(model="gpt-4.1-mini", messages=messages_for_api, stream=True)
+        for chunk in response:
+            if chunk.choices[0].delta.content:
+                full_response += chunk.choices[0].delta.content
+                message_placeholder.markdown(full_response + "▌")
+        message_placeholder.markdown(full_response)
+        st.session_state.messages.append({"role": "assistant", "content": full_response})
+        
+        if any(char.isdigit() for char in prompt) and len(prompt) >= 9:
+            guardar_contacto("Interessado", prompt)
+            st.toast("Contacto guardado! 📥")
